@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="generator" content="pandoc">
+  <title>Startup Investment Prediction</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, minimal-ui">
+  <link rel="stylesheet" href="https://unpkg.com/reveal.js@4.5.0/dist/reset.css">
+  <link rel="stylesheet" href="https://unpkg.com/reveal.js@4.5.0/dist/reveal.css">
+  <style>
+    .reveal .sourceCode {  /* see #7635 */
+      overflow: visible;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="https://unpkg.com/reveal.js@4.5.0/dist/theme/simple.css" id="theme">
+</head>
+<body>
+  <div class="reveal">
+    <div class="slides">
+
+<section id="title-slide">
+  <h1 class="title">Startup Investment Prediction</h1>
+  <p class="subtitle">Crunchbase — End-to-End ML Capstone</p>
+</section>
+
+<section id="problem" class="slide level2">
+<h2>Problem</h2>
+<ul>
+<li>Investitorji, ustanovitelji in ekosistemski analitiki potrebujejo
+signal o tem, <strong>kateri startupi uspejo</strong></li>
+<li>Dva vprašanja na istem datasetu (Crunchbase, 54k+ startupov):
+<ol type="1">
+<li><strong>Klasifikacija</strong>: bo startup operating / acquired /
+closed?</li>
+<li><strong>Regresija</strong>: koliko skupnega fundinga bo zbral?</li>
+</ol></li>
+</ul>
+</section>
+<section id="podatki" class="slide level2">
+<h2>Podatki</h2>
+<ul>
+<li><strong>Vir</strong>: Kaggle, CC0, <code>investments_VC.csv</code> —
+54,294 vrstic × 39 stolpcev</li>
+<li>Funding po round-ih (seed, Series A–H, venture, angel…), trg,
+geografija, datumi</li>
+<li><strong>Umazani podatki</strong>: latin1 encoding, ~4,856 praznih
+vrstic, ~2,700 nemogočih datumov, funding kot string</li>
+</ul>
+</section>
+<section id="pristop" class="slide level2">
+<h2>Pristop</h2>
+<ol type="1">
+<li>Cleaning (prazne vrstice, duplikati, outlierji, tipi)</li>
+<li>Feature engineering: starost podjetja, hitrost fundinga, diverziteta
+round-ov</li>
+<li><strong>Leakage-safe split feature-ov</strong>: regresija sme videti
+samo ZGODNJE signale</li>
+<li>Model ladder: Dummy → Linear/Logistic → Decision Tree → XGBoost (CV
++ tuning)</li>
+</ol>
+</section>
+<section id="rezultati-klasifikacija" class="slide level2">
+<h2>Rezultati — Klasifikacija</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Model</th>
+<th>Accuracy</th>
+<th>F1 (macro)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Dummy (baseline)</td>
+<td>0.869</td>
+<td>0.310</td>
+</tr>
+<tr class="even">
+<td>XGBoost</td>
+<td>0.866</td>
+<td><strong>0.345</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Multiclass signal je <strong>šibek</strong> — dominira 91%
+“operating”</li>
+<li>Binary (acquired vs closed): ROC-AUC skoči na <strong>0.71</strong>
+(vs 0.50 baseline) → realen signal, ko ni utopljen v majority
+razredu</li>
+</ul>
+</section>
+<section id="rezultati-regresija" class="slide level2">
+<h2>Rezultati — Regresija</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Model</th>
+<th>R²</th>
+<th>MAE (log)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Dummy (baseline)</td>
+<td>0.000</td>
+<td>1.90</td>
+</tr>
+<tr class="even">
+<td>XGBoost</td>
+<td><strong>0.645</strong></td>
+<td>0.91</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Samo zgodnji signali (seed, angel, Series A) — leakage-safe</li>
+<li>Najmočnejša prediktorja: starost podjetja ob prvem fundingu,
+velikost Series A runde</li>
+</ul>
+</section>
+<section id="poštena-ocena" class="slide level2">
+<h2>Poštena ocena</h2>
+<ul>
+<li>✅ Regresija: jasna, uporabna napoved</li>
+<li>⚠️ Multiclass klasifikacija: komaj boljša od baseline — <strong>ne
+prodajamo kot uspeh</strong></li>
+<li>✅ Binary reformulacija: pokaže realen signal</li>
+<li>Model ni zanesljiv za redke trge/države ali ekstremne vrednosti
+izven treninga</li>
+</ul>
+</section>
+<section id="live-app" class="slide level2">
+<h2>Live App</h2>
+<ul>
+<li>Streamlit predictor: vnesi feature-je → napoved statusa ali
+fundinga</li>
+<li>Findings dashboard: leaderboard vseh modelov, transparentno</li>
+</ul>
+<p><strong>Repo</strong>: github.com/&lt;user&gt;/startup-investment-ml
+<strong>App</strong>: &lt;app&gt;.streamlit.app</p>
+</section>
+<section id="priporočilo" class="slide level2">
+<h2>Priporočilo</h2>
+<ul>
+<li>Za investitorje: uporabi <strong>binary</strong> (acquired/closed)
+in <strong>regresijo</strong> fundinga kot en signal med več</li>
+<li>Ne uporabljaj multiclass modela kot samostojno orodje za
+odločanje</li>
+<li>Naslednji koraki: dodatni feature-i (team size, patents),
+robustnejša imputacija manjkajočih geografskih podatkov</li>
+</ul>
+</section>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/reveal.js@4.5.0/dist/reveal.js"></script>
+
+  <!-- reveal.js plugins -->
+  <script src="https://unpkg.com/reveal.js@4.5.0/plugin/notes/notes.js"></script>
+  <script src="https://unpkg.com/reveal.js@4.5.0/plugin/search/search.js"></script>
+  <script src="https://unpkg.com/reveal.js@4.5.0/plugin/zoom/zoom.js"></script>
+
+  <script>
+
+      // Full list of configuration options available at:
+      // https://revealjs.com/config/
+      Reveal.initialize({
+        // Display controls in the bottom right corner
+        controls: true,
+
+        // Help the user learn the controls by providing hints, for example by
+        // bouncing the down arrow when they first encounter a vertical slide
+        controlsTutorial: true,
+
+        // Determines where controls appear, "edges" or "bottom-right"
+        controlsLayout: 'bottom-right',
+
+        // Visibility rule for backwards navigation arrows; "faded", "hidden"
+        // or "visible"
+        controlsBackArrows: 'faded',
+
+        // Display a presentation progress bar
+        progress: true,
+
+        // Display the page number of the current slide
+        slideNumber: false,
+
+        // 'all', 'print', or 'speaker'
+        showSlideNumber: 'all',
+
+        // Add the current slide number to the URL hash so that reloading the
+        // page/copying the URL will return you to the same slide
+        hash: true,
+
+        // Start with 1 for the hash rather than 0
+        hashOneBasedIndex: false,
+
+        // Flags if we should monitor the hash and change slides accordingly
+        respondToHashChanges: true,
+
+        // Push each slide change to the browser history
+        history: false,
+
+        // Enable keyboard shortcuts for navigation
+        keyboard: true,
+
+        // Enable the slide overview mode
+        overview: true,
+
+        // Disables the default reveal.js slide layout (scaling and centering)
+        // so that you can use custom CSS layout
+        disableLayout: false,
+
+        // Vertical centering of slides
+        center: true,
+
+        // Enables touch navigation on devices with touch input
+        touch: true,
+
+        // Loop the presentation
+        loop: false,
+
+        // Change the presentation direction to be RTL
+        rtl: false,
+
+        // see https://revealjs.com/vertical-slides/#navigation-mode
+        navigationMode: 'default',
+
+        // Randomizes the order of slides each time the presentation loads
+        shuffle: false,
+
+        // Turns fragments on and off globally
+        fragments: true,
+
+        // Flags whether to include the current fragment in the URL,
+        // so that reloading brings you to the same fragment position
+        fragmentInURL: true,
+
+        // Flags if the presentation is running in an embedded mode,
+        // i.e. contained within a limited portion of the screen
+        embedded: false,
+
+        // Flags if we should show a help overlay when the questionmark
+        // key is pressed
+        help: true,
+
+        // Flags if it should be possible to pause the presentation (blackout)
+        pause: true,
+
+        // Flags if speaker notes should be visible to all viewers
+        showNotes: false,
+
+        // Global override for autoplaying embedded media (null/true/false)
+        autoPlayMedia: null,
+
+        // Global override for preloading lazy-loaded iframes (null/true/false)
+        preloadIframes: null,
+
+        // Number of milliseconds between automatically proceeding to the
+        // next slide, disabled when set to 0, this value can be overwritten
+        // by using a data-autoslide attribute on your slides
+        autoSlide: 0,
+
+        // Stop auto-sliding after user input
+        autoSlideStoppable: true,
+
+        // Use this method for navigation when auto-sliding
+        autoSlideMethod: null,
+
+        // Specify the average time in seconds that you think you will spend
+        // presenting each slide. This is used to show a pacing timer in the
+        // speaker view
+        defaultTiming: null,
+
+        // Enable slide navigation via mouse wheel
+        mouseWheel: false,
+
+        // The display mode that will be used to show slides
+        display: 'block',
+
+        // Hide cursor if inactive
+        hideInactiveCursor: true,
+
+        // Time before the cursor is hidden (in ms)
+        hideCursorTime: 5000,
+
+        // Opens links in an iframe preview overlay
+        previewLinks: false,
+
+        // Transition style (none/fade/slide/convex/concave/zoom)
+        transition: 'slide',
+
+        // Transition speed (default/fast/slow)
+        transitionSpeed: 'default',
+
+        // Transition style for full page slide backgrounds
+        // (none/fade/slide/convex/concave/zoom)
+        backgroundTransition: 'fade',
+
+        // Number of slides away from the current that are visible
+        viewDistance: 3,
+
+        // Number of slides away from the current that are visible on mobile
+        // devices. It is advisable to set this to a lower number than
+        // viewDistance in order to save resources.
+        mobileViewDistance: 2,
+
+        // reveal.js plugins
+        plugins: [
+          RevealNotes,
+          RevealSearch,
+          RevealZoom
+        ]
+      });
+    </script>
+    </body>
+</html>

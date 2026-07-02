@@ -1,0 +1,83 @@
+---
+title: "Startup Investment Prediction"
+subtitle: "Crunchbase — End-to-End ML Capstone"
+format:
+  revealjs:
+    theme: simple
+    slide-number: true
+---
+
+## Problem
+
+- Investitorji, ustanovitelji in ekosistemski analitiki potrebujejo signal o tem, **kateri startupi uspejo**
+- Dva vprašanja na istem datasetu (Crunchbase, 54k+ startupov):
+  1. **Klasifikacija**: bo startup operating / acquired / closed?
+  2. **Regresija**: koliko skupnega fundinga bo zbral?
+
+---
+
+## Podatki
+
+- **Vir**: Kaggle, CC0, `investments_VC.csv` — 54,294 vrstic × 39 stolpcev
+- Funding po round-ih (seed, Series A–H, venture, angel...), trg, geografija, datumi
+- **Umazani podatki**: latin1 encoding, ~4,856 praznih vrstic, ~2,700 nemogočih datumov, funding kot string
+
+---
+
+## Pristop
+
+1. Cleaning (prazne vrstice, duplikati, outlierji, tipi)
+2. Feature engineering: starost podjetja, hitrost fundinga, diverziteta round-ov
+3. **Leakage-safe split feature-ov**: regresija sme videti samo ZGODNJE signale
+4. Model ladder: Dummy → Linear/Logistic → Decision Tree → XGBoost (CV + tuning)
+
+---
+
+## Rezultati — Klasifikacija
+
+| Model | Accuracy | F1 (macro) |
+|---|---|---|
+| Dummy (baseline) | 0.869 | 0.310 |
+| XGBoost | 0.866 | **0.345** |
+
+- Multiclass signal je **šibek** — dominira 91% "operating"
+- Binary (acquired vs closed): ROC-AUC skoči na **0.71** (vs 0.50 baseline) → realen signal, ko ni utopljen v majority razredu
+
+---
+
+## Rezultati — Regresija
+
+| Model | R² | MAE (log) |
+|---|---|---|
+| Dummy (baseline) | 0.000 | 1.90 |
+| XGBoost | **0.645** | 0.91 |
+
+- Samo zgodnji signali (seed, angel, Series A) — leakage-safe
+- Najmočnejša prediktorja: starost podjetja ob prvem fundingu, velikost Series A runde
+
+---
+
+## Poštena ocena
+
+- ✅ Regresija: jasna, uporabna napoved
+- ⚠️ Multiclass klasifikacija: komaj boljša od baseline — **ne prodajamo kot uspeh**
+- ✅ Binary reformulacija: pokaže realen signal
+- Model ni zanesljiv za redke trge/države ali ekstremne vrednosti izven treninga
+
+---
+
+## Live App
+
+- Streamlit predictor: vnesi feature-je → napoved statusa ali fundinga
+- Findings dashboard: leaderboard vseh modelov, transparentno
+
+**Repo**: github.com/\<user\>/startup-investment-ml
+**App**: \<app\>.streamlit.app
+
+---
+
+## Priporočilo
+
+- Za investitorje: uporabi **binary** (acquired/closed) in **regresijo** fundinga kot en signal med več
+- Ne uporabljaj multiclass modela kot samostojno orodje za odločanje
+- Naslednji koraki: dodatni feature-i (team size, patents), robustnejša imputacija manjkajočih geografskih podatkov

@@ -1,0 +1,5 @@
+model,accuracy,precision_macro,recall_macro,f1_macro
+Dummy (most_frequent),0.869,0.29,0.333,0.31
+Logistic Regression,0.449,0.389,0.502,0.329
+Decision Tree,0.356,0.384,0.494,0.284
+XGBoost,0.866,0.479,0.351,0.345

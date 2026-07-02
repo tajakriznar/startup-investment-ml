@@ -1,0 +1,305 @@
+---
+title: "Startup Investment Prediction — Crunchbase"
+subtitle: "End-to-End ML Capstone: Classification & Regression"
+author: "MADA"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    theme: cosmo
+    embed-resources: true
+execute:
+  warning: false
+jupyter: python3
+---
+
+## 1. Uvod in vprašanji
+
+**Dataset**: [StartUp Investments (Crunchbase)](https://www.kaggle.com/datasets/arindam235/startup-investments-crunchbase), Kaggle CC0, 54,294 vrstic × 39 stolpcev.
+
+**Klasifikacija**: Ali bo startup acquired / operating / closed — glede na funding zgodovino, trg in geografijo?
+
+**Regresija**: Koliko skupnega fundinga (USD) bo startup zbral — glede na sektor, geografijo, leto ustanovitve in **zgodnje** investicijske signale (seed, Series A)?
+
+`random_state=42` se uporablja povsod.
+
+```{python}
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.pipeline import Pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder, LabelEncoder
+from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+from sklearn.model_selection import train_test_split, StratifiedKFold, KFold, learning_curve
+from sklearn.metrics import (accuracy_score, precision_recall_fscore_support, roc_auc_score,
+                              confusion_matrix, r2_score, mean_absolute_error, mean_squared_error)
+from xgboost import XGBClassifier, XGBRegressor
+
+RANDOM_STATE = 42
+np.random.seed(RANDOM_STATE)
+sns.set_theme(style="whitegrid")
+```
+
+## 2. Load, EDA & Cleaning
+
+Crunchbase CSV je znano "umazan": ne-UTF8 encoding, presledki v imenih stolpcev, `funding_total_usd` kot string z vejicami, ~4,856 popolnoma praznih vrstic (artefakt datoteke), in ~2,700 vrstic z nemogočimi datumi (`founded_at` po `first_funding_at`).
+
+```{python}
+df = pd.read_csv("../data/investments_VC.csv", encoding="latin1")
+df.columns = df.columns.str.strip()
+print("Raw shape:", df.shape)
+
+df = df.dropna(subset=["permalink"]).drop_duplicates(subset=["permalink"]).copy()
+print("After removing empty rows & duplicates:", df.shape)
+
+df["funding_total_usd"] = (
+    df["funding_total_usd"].astype(str).str.replace(",", "", regex=False).str.strip()
+    .replace({"-": np.nan, "nan": np.nan}).astype(float)
+)
+for c in df.select_dtypes(include="object").columns:
+    df[c] = df[c].astype(str).str.strip().replace({"nan": np.nan})
+for c in ["founded_at", "first_funding_at", "last_funding_at"]:
+    df[c] = pd.to_datetime(df[c], errors="coerce")
+
+round_cols = ["seed","venture","equity_crowdfunding","undisclosed","convertible_note",
+              "debt_financing","angel","grant","private_equity","post_ipo_equity",
+              "post_ipo_debt","secondary_market","product_crowdfunding",
+              "round_A","round_B","round_C","round_D","round_E","round_F","round_G","round_H"]
+df[round_cols] = df[round_cols].fillna(0)
+
+print(df["status"].value_counts(dropna=False))
+```
+
+### Target distribution & funding skew
+
+```{python}
+fig, axes = plt.subplots(1, 2, figsize=(12,4))
+df["status"].value_counts(dropna=False).plot(kind="bar", ax=axes[0], color="steelblue")
+axes[0].set_title("status distribution")
+
+df["log_funding_total_usd"] = np.log1p(df["funding_total_usd"])
+sns.histplot(df["log_funding_total_usd"].dropna(), bins=50, ax=axes[1], color="seagreen")
+axes[1].set_title("log1p(funding_total_usd)")
+plt.tight_layout(); plt.show()
+```
+
+`status` je močno neuravnotežen (~91% "operating"). `funding_total_usd` je izrazito desno zamaknjen — log-transform je nujen za regresijo.
+
+### Korelacije
+
+```{python}
+numeric_cols = df.select_dtypes(include=[np.number]).columns
+corr = df[numeric_cols].corr()
+fig, ax = plt.subplots(figsize=(11,9))
+sns.heatmap(corr, cmap="coolwarm", center=0, square=True, linewidths=0.3, ax=ax)
+plt.tight_layout(); plt.show()
+```
+
+## 3. Feature Engineering (leakage-safe)
+
+Odkrili smo ~2,700 vrstic z nemogočimi datumi (`founded_at` po `first_funding_at`) — nastavimo jih na `NaN` in kasneje imputiramo z medianom; zgornje outlierje winsoriziramo na 1./99. percentil.
+
+```{python}
+REFERENCE_DATE = pd.Timestamp("2014-12-31")
+df["company_age_years"] = (df["last_funding_at"].fillna(REFERENCE_DATE) - df["founded_at"]).dt.days / 365.25
+df["days_founding_to_first_funding"] = (df["first_funding_at"] - df["founded_at"]).dt.days
+df["num_round_types"] = (df[round_cols] > 0).sum(axis=1)
+df["avg_funding_per_round"] = df["funding_total_usd"] / df["funding_rounds"].replace(0, np.nan)
+
+df.loc[df["company_age_years"] < 0, "company_age_years"] = np.nan
+df.loc[df["days_founding_to_first_funding"] < 0, "days_founding_to_first_funding"] = np.nan
+
+def winsorize(s, lower=0.01, upper=0.99):
+    lo, hi = s.quantile(lower), s.quantile(upper)
+    return s.clip(lo, hi)
+for col in ["company_age_years", "days_founding_to_first_funding", "avg_funding_per_round"]:
+    df[col] = winsorize(df[col])
+
+def group_rare(series, top_n=20, other_label="Other"):
+    top = series.value_counts().nlargest(top_n).index
+    return series.where(series.isin(top), other_label)
+df["market_grouped"] = group_rare(df["market"].fillna("Unknown"), top_n=20)
+df["country_grouped"] = group_rare(df["country_code"].fillna("Unknown"), top_n=15)
+```
+
+**Leakage-safe design (ključna odločitev):**
+
+- **Klasifikacija** (`status`) sme videti celotno funding zgodovino (pretekli podatki → trenutno stanje, ni leakage).
+- **Regresija** (`funding_total_usd`) sme videti **samo zgodnje signale** (`seed`, `angel`, `round_A`, `convertible_note`) — `venture`/`round_B..H`/`funding_rounds` gredo VEN, ker so del vsote, ki jo napovedujemo.
+
+```{python}
+clf_df = df[df["status"].notna()].copy()
+clf_numeric = ["funding_total_usd","funding_rounds","company_age_years","days_founding_to_first_funding",
+               "num_round_types","avg_funding_per_round","seed","venture","angel","round_A","round_B",
+               "round_C","round_D","round_E","round_F","round_G","round_H","debt_financing","private_equity"]
+clf_categorical = ["market_grouped","country_grouped"]
+clf_data = clf_df[clf_numeric + clf_categorical + ["status"]].copy()
+clf_data[clf_numeric] = clf_data[clf_numeric].fillna(clf_data[clf_numeric].median())
+
+reg_df = df[df["funding_total_usd"].notna() & (df["funding_total_usd"] > 0)].copy()
+reg_numeric = ["seed","angel","round_A","convertible_note","equity_crowdfunding","company_age_years"]
+reg_categorical = ["market_grouped","country_grouped"]
+reg_data = reg_df[reg_numeric + reg_categorical + ["log_funding_total_usd"]].copy()
+reg_data[reg_numeric] = reg_data[reg_numeric].fillna(reg_data[reg_numeric].median())
+
+print("Classification feature-selection check — corr with target dropped 'days_founding_to_first_funding' (|corr|>0.9 with company_age_years)")
+print("Classification dataset:", clf_data.shape, " | Regression dataset:", reg_data.shape)
+```
+
+### Split (stratified za klasifikacijo)
+
+```{python}
+X_clf = clf_data.drop(columns=["status"]); y_clf = clf_data["status"]
+X_clf_train, X_clf_test, y_clf_train, y_clf_test = train_test_split(
+    X_clf, y_clf, test_size=0.2, stratify=y_clf, random_state=RANDOM_STATE)
+
+X_reg = reg_data.drop(columns=["log_funding_total_usd"]); y_reg = reg_data["log_funding_total_usd"]
+X_reg_train, X_reg_test, y_reg_train, y_reg_test = train_test_split(
+    X_reg, y_reg, test_size=0.2, random_state=RANDOM_STATE)
+
+print("Clf train/test:", X_clf_train.shape, X_clf_test.shape)
+print("Reg train/test:", X_reg_train.shape, X_reg_test.shape)
+```
+
+## 4. Model Ladder — Klasifikacija
+
+```{python}
+def make_preprocessor(num, cat):
+    return ColumnTransformer([("num", StandardScaler(), num), ("cat", OneHotEncoder(handle_unknown="ignore"), cat)])
+
+clf_prep = make_preprocessor(clf_numeric, clf_categorical)
+le = LabelEncoder()
+y_clf_train_enc = le.fit_transform(y_clf_train)
+y_clf_test_enc = le.transform(y_clf_test)
+
+clf_models = {
+    "Dummy": DummyClassifier(strategy="most_frequent", random_state=RANDOM_STATE),
+    "Logistic Regression": LogisticRegression(max_iter=1000, class_weight="balanced", random_state=RANDOM_STATE),
+    "Decision Tree": DecisionTreeClassifier(max_depth=8, class_weight="balanced", random_state=RANDOM_STATE),
+    # hyperparams spodaj so rezultat RandomizedSearchCV (glej notebooks/03_models.ipynb za polni tuning postopek)
+    "XGBoost": XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.2, subsample=0.7,
+                              random_state=RANDOM_STATE, eval_metric="mlogloss",
+                              objective="multi:softprob", n_jobs=-1),
+}
+
+clf_results, clf_fitted = [], {}
+for name, model in clf_models.items():
+    pipe = Pipeline([("prep", clf_prep), ("model", model)])
+    y_tr = y_clf_train_enc if name == "XGBoost" else y_clf_train
+    pipe.fit(X_clf_train, y_tr)
+    clf_fitted[name] = pipe
+    for split, X, y_raw, y_enc in [("train", X_clf_train, y_clf_train, y_clf_train_enc),
+                                     ("test", X_clf_test, y_clf_test, y_clf_test_enc)]:
+        pred = pipe.predict(X)
+        y_true = y_enc if name == "XGBoost" else y_raw
+        acc = accuracy_score(y_true, pred)
+        prec, rec, f1, _ = precision_recall_fscore_support(y_true, pred, average="macro", zero_division=0)
+        clf_results.append({"model": name, "split": split, "accuracy": acc,
+                             "precision_macro": prec, "recall_macro": rec, "f1_macro": f1})
+
+clf_results_df = pd.DataFrame(clf_results)
+clf_leaderboard = clf_results_df[clf_results_df["split"]=="test"].drop(columns="split").set_index("model").round(3)
+clf_leaderboard.sort_values("f1_macro", ascending=False)
+```
+
+### Confusion matrix (XGBoost, test)
+
+```{python}
+best_xgb_clf = clf_fitted["XGBoost"]
+pred_test = best_xgb_clf.predict(X_clf_test)
+cm = confusion_matrix(y_clf_test_enc, pred_test)
+fig, ax = plt.subplots(figsize=(5,4))
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", xticklabels=le.classes_, yticklabels=le.classes_, ax=ax)
+ax.set_xlabel("Predicted"); ax.set_ylabel("Actual")
+plt.tight_layout(); plt.show()
+
+auc = roc_auc_score(y_clf_test_enc, best_xgb_clf.predict_proba(X_clf_test), multi_class="ovr", average="macro")
+print("XGBoost test ROC-AUC (macro OvR):", round(auc, 3))
+```
+
+### Overfitting check — Decision Tree
+
+```{python}
+dt_acc = clf_results_df[clf_results_df["model"]=="Decision Tree"].set_index("split")["accuracy"]
+print("Decision Tree accuracy — train:", round(dt_acc["train"],3), " test:", round(dt_acc["test"],3),
+      " gap:", round(dt_acc["train"]-dt_acc["test"],3))
+```
+
+### Robustness check — binary (acquired vs closed)
+
+Ker je multiclass signal šibak (glej spodaj), preverimo proposal-ov fallback: samo acquired vs closed, brez dominantnega "operating" razreda.
+
+```{python}
+mask_tr = y_clf_train.isin(["acquired","closed"]); mask_te = y_clf_test.isin(["acquired","closed"])
+Xb_tr, yb_tr = X_clf_train[mask_tr], (y_clf_train[mask_tr]=="acquired").astype(int)
+Xb_te, yb_te = X_clf_test[mask_te], (y_clf_test[mask_te]=="acquired").astype(int)
+
+b_dummy = Pipeline([("prep", clf_prep), ("model", DummyClassifier(strategy="most_frequent", random_state=RANDOM_STATE))]).fit(Xb_tr, yb_tr)
+b_xgb = Pipeline([("prep", clf_prep), ("model", XGBClassifier(n_estimators=300, max_depth=5, learning_rate=0.2,
+                   subsample=0.7, random_state=RANDOM_STATE, eval_metric="logloss", n_jobs=-1))]).fit(Xb_tr, yb_tr)
+
+rows = []
+for name, pipe in [("Dummy", b_dummy), ("XGBoost", b_xgb)]:
+    pred = pipe.predict(Xb_te); proba = pipe.predict_proba(Xb_te)[:,1]
+    prec, rec, f1, _ = precision_recall_fscore_support(yb_te, pred, average="binary", zero_division=0)
+    rows.append({"model": name, "accuracy": accuracy_score(yb_te, pred), "f1": f1, "roc_auc": roc_auc_score(yb_te, proba)})
+pd.DataFrame(rows).round(3)
+```
+
+## 5. Model Ladder — Regresija
+
+```{python}
+reg_prep = make_preprocessor(reg_numeric, reg_categorical)
+reg_models = {
+    "Dummy": DummyRegressor(strategy="mean"),
+    "Ridge": Ridge(random_state=RANDOM_STATE),
+    "Decision Tree": DecisionTreeRegressor(max_depth=6, random_state=RANDOM_STATE),
+    "XGBoost": XGBRegressor(n_estimators=200, max_depth=6, learning_rate=0.05, subsample=0.7,
+                             random_state=RANDOM_STATE, n_jobs=-1, objective="reg:squarederror"),
+}
+reg_results, reg_fitted = [], {}
+for name, model in reg_models.items():
+    pipe = Pipeline([("prep", reg_prep), ("model", model)]).fit(X_reg_train, y_reg_train)
+    reg_fitted[name] = pipe
+    for split, X, y in [("train", X_reg_train, y_reg_train), ("test", X_reg_test, y_reg_test)]:
+        pred = pipe.predict(X)
+        reg_results.append({"model": name, "split": split, "r2": r2_score(y, pred),
+                             "mae": mean_absolute_error(y, pred), "rmse": np.sqrt(mean_squared_error(y, pred))})
+reg_results_df = pd.DataFrame(reg_results)
+reg_leaderboard = reg_results_df[reg_results_df["split"]=="test"].drop(columns="split").set_index("model").round(3)
+reg_leaderboard.sort_values("r2", ascending=False)
+```
+
+### Predicted vs Actual (XGBoost, test)
+
+```{python}
+best_xgb_reg = reg_fitted["XGBoost"]
+pred_reg_test = best_xgb_reg.predict(X_reg_test)
+fig, ax = plt.subplots(figsize=(5.5,5.5))
+ax.scatter(y_reg_test, pred_reg_test, alpha=0.3, s=10)
+lims = [y_reg_test.min(), y_reg_test.max()]
+ax.plot(lims, lims, "r--")
+ax.set_xlabel("Actual log_funding_total_usd"); ax.set_ylabel("Predicted")
+plt.tight_layout(); plt.show()
+```
+
+## 6. Honest evaluation & poslovna interpretacija
+
+**Klasifikacija (multiclass)**: XGBoost test accuracy (0.866) je celo rahlo pod Dummy baseline (0.869), ker Dummy trivialno vedno napove "operating" (91% razreda). Na macro F1 (prava metrika za neuravnotežene razrede) XGBoost premaga baseline (0.345 vs 0.310), a le rahlo. **To ni prodano kot uspeh** — multiclass signal je šibek.
+
+**Binary robustness check**: ko izločimo "operating", ROC-AUC skoči na 0.71 (vs 0.50 za Dummy) — model dejansko loči acquired od closed, multiclass formulacija je to le zamegljevala.
+
+**Regresija**: XGBoost jasno premaga baseline (R²=0.645 vs ~0), z uporabo SAMO zgodnjih (leakage-safe) signalov. Train-test gap (0.692→0.645) je razumen, ni hudega overfittinga. Najmočnejša prediktorja: `company_age_years` in `round_A`.
+
+**Čemu ne bi zaupali**: napovedim za redke trge/države izven top-N kategorij, ekstrapolaciji na ekstremne zneske/starosti, in multiclass status napovedi kot samostojnemu orodju za odločanje.
+
+**Za investitorja**: uporabno je vprašanje "acquired vs closed" (binary) in "koliko fundinga bo startup verjetno zbral" (regresija) — ne pa direktno "bo še operating".

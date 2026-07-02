@@ -1,0 +1,5 @@
+model,r2,mae,rmse
+Dummy (mean),-0.0,1.901,2.343
+Ridge,0.227,1.559,2.06
+Decision Tree,0.583,1.054,1.512
+XGBoost,0.645,0.911,1.396
