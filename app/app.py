@@ -138,6 +138,50 @@ label { font-size: 0.84rem !important; color: var(--text-muted) !important; font
 [data-testid="stDataFrame"] { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 
 hr.hairline { border: none; border-top: 1px solid var(--border); margin: 1.6rem 0; }
+
+/* ---------- Dark-mode safety net ----------
+   Some browsers/OSes force a dark client theme that Streamlit partially
+   inherits for expanders, steppers, and dropdown chrome. Force these back
+   to our light palette explicitly so nothing renders as white-on-white
+   or unexpectedly black. */
+[data-testid="stExpander"] {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: var(--radius-sm) !important;
+}
+[data-testid="stExpander"] summary {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+}
+[data-testid="stExpander"] summary:hover {
+    color: var(--accent) !important;
+}
+[data-testid="stExpander"] div[data-testid="stExpanderDetails"] {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+}
+[data-testid="stExpander"] p, [data-testid="stExpander"] li {
+    color: var(--text) !important;
+}
+[data-testid="stNumberInput"] button {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-color: var(--border-strong) !important;
+}
+[data-testid="stNumberInput"] input {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+}
+div[data-baseweb="select"] * {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+}
+div[data-baseweb="popover"] {
+    background: var(--surface) !important;
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] {
+    background: var(--surface) !important;
+}
 </style>
 """
 st.markdown(THEME, unsafe_allow_html=True)
