@@ -144,18 +144,15 @@ st.markdown(THEME, unsafe_allow_html=True)
 
 
 def notice(text: str, tag: str = "Note"):
-    st.markdown(f"""<div class="notice notice-amber">
-        <div><div class="notice-tag">{tag}</div>{text}</div>
-    </div>""", unsafe_allow_html=True)
+    html = f'<div class="notice notice-amber"><div><div class="notice-tag">{tag}</div>{text}</div></div>'
+    st.markdown(html, unsafe_allow_html=True)
 
 
 def result_card(label: str, value: str, note: str = ""):
     note_html = f'<div class="result-note">{note}</div>' if note else ""
-    st.markdown(f"""<div class="result-card">
-        <div class="result-label">{label}</div>
-        <div class="result-value">{value}</div>
-        {note_html}
-    </div>""", unsafe_allow_html=True)
+    html = (f'<div class="result-card"><div class="result-label">{label}</div>'
+            f'<div class="result-value">{value}</div>{note_html}</div>')
+    st.markdown(html, unsafe_allow_html=True)
 
 
 def empty_state(text: str):
@@ -163,11 +160,10 @@ def empty_state(text: str):
 
 
 def prob_bar(label: str, value: float):
-    st.markdown(f"""<div class="prob-row">
-        <div class="prob-label">{label}</div>
-        <div class="prob-track"><div class="prob-fill" style="width:{value*100:.1f}%"></div></div>
-        <div class="prob-value">{value:.0%}</div>
-    </div>""", unsafe_allow_html=True)
+    html = (f'<div class="prob-row"><div class="prob-label">{label}</div>'
+            f'<div class="prob-track"><div class="prob-fill" style="width:{value*100:.1f}%"></div></div>'
+            f'<div class="prob-value">{value:.0%}</div></div>')
+    st.markdown(html, unsafe_allow_html=True)
 
 
 # ---------- Load models & metadata (cached) ----------
@@ -196,6 +192,24 @@ clf_lb, reg_lb, bin_lb = load_leaderboards()
 with st.sidebar:
     st.markdown('<div class="eyebrow">Startup Signal</div>', unsafe_allow_html=True)
     st.markdown("Outcome and funding estimates from early-stage startup data.")
+
+    with st.expander("What is this?"):
+        st.markdown(
+            "A machine learning tool built for an end-to-end ML course project. "
+            "It estimates two things about a startup from its funding history: "
+            "**whether it's likely operating, acquired, or closed**, and "
+            "**how much it will likely raise in total**, using only early-stage signals.\n\n"
+            "It is not investment advice. It's a demonstration of what the underlying "
+            "data can and can't reliably predict — including where it falls short."
+        )
+
+    st.markdown('<div class="sidebar-heading">How to use it</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="sidebar-item">1. Pick a tab above the form<br>'
+        '2. Enter what you know about the startup<br>'
+        '3. Press predict — check the caveat banner and Model notes for how much to trust it</div>',
+        unsafe_allow_html=True,
+    )
 
     st.markdown('<div class="sidebar-heading">Data</div>', unsafe_allow_html=True)
     st.markdown('<div class="sidebar-item">Crunchbase startup investments<br>49,436 companies · Kaggle CC0</div>', unsafe_allow_html=True)
@@ -243,13 +257,19 @@ HEADER_ILLUSTRATION = """
 
 header_col1, header_col2 = st.columns([2.3, 1])
 with header_col1:
-    st.markdown('<div class="eyebrow">Crunchbase · XGBoost</div>', unsafe_allow_html=True)
     st.markdown('<div class="app-title">Will it raise, and how far?</div>', unsafe_allow_html=True)
     st.markdown('<div class="app-sub">Enter what you know about a startup\'s funding so far. The model estimates '
                 'its likely outcome and how much it could ultimately raise — with the model\'s real-world accuracy '
                 'shown alongside every result.</div>', unsafe_allow_html=True)
 with header_col2:
-    st.markdown(HEADER_ILLUSTRATION, unsafe_allow_html=True)
+    st.markdown(f'<div style="padding-top:0.4rem">{HEADER_ILLUSTRATION}</div>', unsafe_allow_html=True)
+
+st.markdown(
+    '<div style="font-size:0.82rem; color:var(--text-faint); margin-bottom:1rem;">'
+    'Pick a tab &rarr; enter what you know &rarr; press predict. Full method and limits in <b>Model notes</b>.'
+    '</div>',
+    unsafe_allow_html=True,
+)
 
 tab1, tab2, tab3 = st.tabs(["Outcome", "Funding", "Model notes"])
 
