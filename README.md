@@ -2,7 +2,7 @@
 
 End-to-end ML capstone: predicting startup outcome (classification) and total funding raised (regression) from the [Crunchbase startup investments dataset](https://www.kaggle.com/datasets/arindam235/startup-investments-crunchbase) (Kaggle, CC0).
 
-- **Live app**: `https://startup-investment-ml-cc3msvabag6biem3f4qhoh.streamlit.app/`
+- **Live app**: https://startup-investment-ml-cc3msvabag6biem3f4qhoh.streamlit.app/
 - **Report (HTML)**: [`report/report.html`](report/report.html)
 - **Slides**: [`slides/slides.html`](slides/slides.html)
 - **Executive summary**: [`summary/executive_summary.md`](summary/executive_summary.md) / `.docx`
