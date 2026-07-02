@@ -4,6 +4,7 @@ End-to-end ML capstone. Loads pre-trained XGBoost pipelines (trained in
 notebooks/03_models.ipynb) and serves two predictors + a findings dashboard.
 """
 
+import os
 import joblib
 import numpy as np
 import pandas as pd
@@ -11,22 +12,27 @@ import streamlit as st
 
 st.set_page_config(page_title="Startup Investment Predictor", page_icon="🚀", layout="wide")
 
+# Resolve paths relative to this script's own location, so it works
+# regardless of the working directory the app is launched from
+# (Streamlit Cloud runs from the repo root, not from app/).
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
 # ---------- Load models & metadata (cached) ----------
 @st.cache_resource
 def load_artifacts():
-    clf_pipe = joblib.load("models/xgb_clf.pkl")
-    reg_pipe = joblib.load("models/xgb_reg.pkl")
-    le = joblib.load("models/label_encoder.pkl")
-    meta = joblib.load("models/feature_meta.pkl")
+    clf_pipe = joblib.load(os.path.join(APP_DIR, "models", "xgb_clf.pkl"))
+    reg_pipe = joblib.load(os.path.join(APP_DIR, "models", "xgb_reg.pkl"))
+    le = joblib.load(os.path.join(APP_DIR, "models", "label_encoder.pkl"))
+    meta = joblib.load(os.path.join(APP_DIR, "models", "feature_meta.pkl"))
     return clf_pipe, reg_pipe, le, meta
 
 clf_pipe, reg_pipe, le, meta = load_artifacts()
 
 @st.cache_data
 def load_leaderboards():
-    clf_lb = pd.read_csv("clf_leaderboard.csv")
-    reg_lb = pd.read_csv("reg_leaderboard.csv")
-    bin_lb = pd.read_csv("binary_leaderboard.csv")
+    clf_lb = pd.read_csv(os.path.join(APP_DIR, "clf_leaderboard.csv"))
+    reg_lb = pd.read_csv(os.path.join(APP_DIR, "reg_leaderboard.csv"))
+    bin_lb = pd.read_csv(os.path.join(APP_DIR, "binary_leaderboard.csv"))
     return clf_lb, reg_lb, bin_lb
 
 clf_lb, reg_lb, bin_lb = load_leaderboards()
